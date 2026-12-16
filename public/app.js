@@ -1,3 +1,4 @@
+import { readHealth } from "./health.js";
 const $ = (s) => document.querySelector(s),
   main = $("main"),
   modal = $("dialog"),
@@ -309,32 +310,358 @@ function coach() {
   );
 }
 function plans() {
+  const choices = [
+    [
+      "Workout A",
+      "Floor 3 · Dumbbells & cable",
+      "preview 0",
+      "M3 9v6m4-9v12m10-12v12m4-9v6M7 12h10",
+    ],
+    [
+      "Workout B",
+      "Floors 3 & 4 · Machines",
+      "preview 1",
+      "M4 4h16v16H4zM4 10h16M4 15h16M10 7h4M10 13h4M10 18h4",
+    ],
+    [
+      "Import from Apple Watch",
+      "Choose a workout from Apple Health",
+      "watch",
+      "M8 5l1-4h6l1 4M8 19l1 4h6l1-4M5 8q0-3 3-3h8q3 0 3 3v8q0 3-3 3H8q-3 0-3-3zM12 8v4l3 2",
+    ],
+    [
+      "Generate something new",
+      "Tailored to your time & energy",
+      "generate",
+      "M10 3Q9 11 2 12q7 1 8 9 1-8 8-9-7-1-8-9M19 2v6m-3-3h6",
+    ],
+  ];
   return (
-    "<h1>Workouts</h1><p>Choose a session. Rest days need no make-up.</p>" +
-    titles
-      .map((t, i) =>
+    '<h1>Workouts</h1><p>What fits your day?</p><section class="choices">' +
+    choices
+      .map(([title, desc, action, path]) =>
         btn(
-          "<span><h3>" +
-            t +
-            "</h3><small>" +
-            [
-              "Monday · Full body on floor 3",
-              "Wednesday · Machines on floors 3 & 4",
-              "Friday · Optional class",
-              "Outdoor or indoor",
-              "Pool session",
-            ][i] +
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="' +
+            path +
+            '"/></svg><span>' +
+            title +
+            "<small>" +
+            desc +
             "</small></span>›",
-          "preview " + i,
-          "card row wide",
+          action,
+          "choice",
         ),
       )
-      .join("")
+      .join("") +
+    "</section>"
   );
+}
+function select(id, title, options) {
+  return (
+    "<label>" +
+    title +
+    '<select id="' +
+    id +
+    '">' +
+    options.map((t) => "<option>" + esc(t) + "</option>").join("") +
+    "</select></label>"
+  );
+}
+function watch() {
+  show(
+    "Import from Apple Watch",
+    `<p>On iPhone, open Health → profile picture → Export All Health Data. Save to Files and choose the ZIP or extracted export.xml below.</p><small>Read locally. Only the workout you save goes into your log.</small><input id="health" type="file" accept=".zip,.xml"><p role="status" id="reading"></p><div id="results"></div>` +
+      fold(
+        "Log manually instead",
+        titles
+          .slice(2)
+          .map((t, i) => btn(t, "start " + (i + 2), "wide"))
+          .join(""),
+      ),
+  );
+  const picker = $("#health");
+  let controller;
+  modal.onclose = () => {
+    if (!picker.isConnected || !modal.open) {
+      controller?.abort();
+      picker.onchange = null;
+      modal.onclose = null;
+      if (!modal.open) modal.replaceChildren();
+    }
+  };
+  picker.onchange = async () => {
+    controller?.abort();
+    controller = new AbortController();
+    const { signal } = controller;
+    const output = $("#results"),
+      message = $("#reading");
+    output.replaceChildren();
+    message.textContent = "Reading workouts…";
+    try {
+      const items = await readHealth(picker.files[0], signal);
+      if (signal.aborted) return;
+      message.textContent = items.length
+        ? "Choose a workout"
+        : "No workouts found in this file.";
+      if (!items.length) return;
+      output.innerHTML =
+        select(
+          "activity",
+          "Newest first · Chicago time",
+          items.map(
+            (x) =>
+              x.date +
+              " " +
+              new Date(x.started).toLocaleTimeString("en-US", {
+                timeZone: "America/Chicago",
+                hour: "numeric",
+                minute: "2-digit",
+              }) +
+              " · " +
+              x.name,
+          ),
+        ) + '<div id="review"></div>';
+      const activity = $("#activity");
+      activity.onchange = () => {
+        const x = items[activity.selectedIndex],
+          m = x.measurements[0];
+        const existing = records.find((r) => r.id === x.id);
+        const sameDay = records.some((r) => r.date === x.date);
+        $("#review").innerHTML =
+          "<p>" +
+          time(x.duration_seconds) +
+          " min:sec · " +
+          val(m.distance_mi == null ? null : +m.distance_mi.toFixed(2), " mi") +
+          " · " +
+          val(
+            m.active_calories_kcal == null
+              ? null
+              : Math.round(m.active_calories_kcal),
+            " kcal",
+          ) +
+          "</p>" +
+          (existing
+            ? "<p>Already imported.</p>" +
+              btn(
+                "Open workout",
+                "edit " + records.indexOf(existing),
+                "wide dark",
+              )
+            : (sameDay
+                ? '<p class="hint">Another session is logged that day. Save only if this is a separate workout.</p>'
+                : "") +
+              '<label>Workout name<input id="watchName" maxlength="120" value="' +
+              esc(x.name) +
+              '"></label>' +
+              select("watchType", "Category", types) +
+              '<label>Notes<textarea id="watchNotes"></textarea></label><button id="logWatch" class="wide primary">Save workout</button>');
+        if (existing) return;
+        $("#watchType").value = x.type;
+        $("#logWatch").onclick = () => {
+          if (records.some((r) => r.id === x.id)) return;
+          x.name = $("#watchName").value.trim() || x.name;
+          x.type = $("#watchType").value;
+          x.notes = $("#watchNotes").value.trim().split("\n").filter(Boolean);
+          records.push(x);
+          const saved = save();
+          modal.close();
+          go(2);
+          if (saved) tell("Workout imported");
+        };
+      };
+      activity.onchange();
+    } catch (err) {
+      if (!signal.aborted)
+        message.textContent =
+          "Could not read this export. Try the extracted export.xml.";
+    }
+  };
+}
+function generator() {
+  show(
+    "Generate something new",
+    '<label>Available minutes (10–60)<input id="minutes" type="number" min="10" max="60" required value="30" inputmode="numeric"></label>' +
+      select("energy", "How are you feeling?", [
+        "Ready",
+        "Low energy",
+        "Recovering from illness",
+      ]) +
+      select("ankle", "How is your ankle?", [
+        "Comfortable",
+        "Avoid running",
+        "Pain or instability",
+      ]) +
+      select("focus", "Focus", ["Balanced", "Strength", "Easy walking"]) +
+      select("gear", "Equipment", [
+        "Choose from history",
+        "Dumbbells & cable",
+        "Machines",
+      ]) +
+      '<p class="muted">Includes a 3-minute cooldown. No automatic weight increases.</p>' +
+      btn("Preview workout", "build", "wide primary"),
+  );
+}
+function build() {
+  const minutes = Number($("#minutes").value);
+  if (!$("#minutes").checkValidity()) {
+    generator();
+    tell("Choose 10–60 whole minutes");
+    return;
+  }
+  const energy = $("#energy").selectedIndex,
+    ankle = $("#ankle").selectedIndex,
+    focus = $("#focus").selectedIndex,
+    gear = $("#gear").selectedIndex;
+  const history = done();
+  const last = history.find((x) => x.exercises.length);
+  const index = gear
+    ? gear - 1
+    : Number(!!last?.exercises.some((e) => e.name === A[1] || e.name === A[2]));
+  const plan = make(index);
+  const seated = ankle === 2,
+    easy = energy > 0 || ankle > 0;
+  const walking = focus === 2 && !seated;
+  if (seated && focus === 2) {
+    generator();
+    tell("Avoid walking with pain or instability. Choose strength or rest.");
+    return;
+  }
+  if (seated && gear === 1) {
+    generator();
+    tell("For ankle discomfort, choose seated machines or rest.");
+    return;
+  }
+  const budget = minutes - 3;
+  const cardio = walking
+    ? budget
+    : seated || focus === 1
+      ? 0
+      : Math.min(20, Math.floor(budget * 0.45));
+  const strength = budget - cardio;
+  const source = seated
+    ? make(1).exercises.filter((e) => [B[2], B[3], B[4], B[6]].includes(e.name))
+    : plan.exercises;
+  const count = easy || strength < 9 ? 1 : 2;
+  const choices = source.slice(0, Math.floor(strength / (count * 2)));
+  let adjusted = 0;
+  for (const e of choices) {
+    e.sets = e.sets.slice(0, count);
+    const previous = history
+      .flatMap((x) => x.exercises)
+      .find(
+        (f) =>
+          match(e, f) &&
+          f.sets.some(
+            (s) => s.completed === true && (s.reps > 0 || s.weight_lb > 0),
+          ),
+      );
+    if (!previous) continue;
+    const confirmed = previous.sets.filter(
+      (s) => s.completed === true && (s.reps > 0 || s.weight_lb > 0),
+    );
+    for (const [i, s] of e.sets.entries()) {
+      const prior = confirmed[i] ?? confirmed.at(-1);
+      if (!prior) continue;
+      if (prior.reps > 0) s.planned_reps = Math.min(s.planned_reps, prior.reps);
+      if (prior.weight_lb != null && s.planned_weight_lb != null)
+        s.planned_weight_lb = Math.min(prior.weight_lb, s.planned_weight_lb);
+    }
+    if (confirmed.length) adjusted++;
+    if (
+      e.sets.some(
+        (s) => s.planned_weight_lb !== specs[names.indexOf(e.name)][0],
+      )
+    )
+      e.cue = "Repeat a familiar load with controlled reps.";
+  }
+  const lastRun = history
+    .flatMap((x) => x.cardio)
+    .find(
+      (c) =>
+        c.completed &&
+        c.activity === "run" &&
+        c.duration_seconds > 0 &&
+        c.speed_mph > 0,
+    );
+  const intervals = [];
+  function add(seconds, run = false) {
+    const segment = {
+      ...plan.cardio[run ? 1 : 2],
+      planned_duration_seconds: seconds,
+    };
+    if (run) segment.planned_speed_mph = Math.min(5.6, lastRun.speed_mph);
+    else if (easy || walking) {
+      segment.planned_speed_mph = null;
+      segment.planned_incline_pct = 0;
+    }
+    intervals.push(segment);
+  }
+  let remaining = cardio * 60;
+  if (
+    remaining &&
+    lastRun &&
+    lastRun.duration_seconds >= 15 &&
+    !easy &&
+    !walking &&
+    cardio >= 9
+  ) {
+    add(300);
+    remaining -= 300;
+    const run = Math.min(90, lastRun.duration_seconds);
+    while (remaining >= run + 90) {
+      add(run, true);
+      add(90);
+      remaining -= run + 90;
+    }
+  }
+  if (remaining) add(remaining);
+  if (!intervals.some((c) => c.activity === "run"))
+    for (const c of intervals) {
+      c.planned_incline_pct = 0;
+      c.planned_speed_mph = null;
+    }
+  plan.cardio = intervals;
+  plan.exercises = choices;
+  plan.type = walking ? "walk" : cardio ? "strength_cardio" : "strength";
+  plan.name = walking
+    ? "Easy walk"
+    : seated
+      ? "Seated upper body"
+      : cardio
+        ? "Balanced session"
+        : "Strength session";
+  plan.custom = true;
+  plan.guide =
+    [
+      minutes + " min available",
+      cardio ? cardio + " min treadmill" : "",
+      choices.length ? strength + " min strength" : "",
+      "3 min stretch",
+    ]
+      .filter(Boolean)
+      .join(" · ") +
+    ". " +
+    (adjusted ? adjusted + " exercises matched to your confirmed sets. " : "") +
+    (choices.length > adjusted
+      ? "Template targets for other exercises. "
+      : "") +
+    (easy ? "Keep effort light. Rest if unwell. " : "") +
+    (seated
+      ? "Only pain-free seated movements. Stop if symptoms worsen."
+      : cardio && !intervals.some((c) => c.activity === "run")
+        ? "Choose a comfortable walking pace."
+        : "Keep reps controlled and take full rests.");
+  w = plan;
+  preview = "custom";
+  render();
 }
 function history() {
   return (
-    '<h1>History</h1>' + (records.length ? '' : '<p class="hint">Import your workout JSON here. Your log stays in this browser. Export a backup before switching devices or clearing site data.</p>') + '<p>Chicago dates · Time in min:sec · — unknown</p><div class="row wrap">' +
+    "<h1>History</h1>" +
+    (records.length
+      ? ""
+      : '<p class="hint">Import your workout JSON here. Your log stays in this browser. Export a backup before switching devices or clearing site data.</p>') +
+    '<p>Chicago dates · Time in min:sec · — unknown</p><div class="row wrap">' +
     btn("Export JSON", "export") +
     btn("Import JSON", "import") +
     btn("Copy log", "copy") +
@@ -502,10 +829,10 @@ function editor() {
         : btn("Finish / update", "finish", "primary"),
     ) +
     `<h2>${esc(w.name)}</h2><small>${fmt(w.date)} · ${preview != null ? "Preview" : w.status.replace("_", " ")} · ${esc(w.sources.join(", "))}</small>
- ${solo ? "<p>Full body & endurance · Aim for 45 min · Effort 6–7/10</p><small>20 min treadmill · 22–25 min strength · 3 min stretch</small>" : cl ? "<p>HIIT · Effort target 7–8/10</p>" : ""}
+ ${w.custom ? "<p class=hint>" + esc(w.guide) + "</p>" : solo ? "<p>Full body & endurance · Aim for 45 min · Effort 6–7/10</p><small>20 min treadmill · 22–25 min strength · 3 min stretch</small>" : cl ? "<p>HIIT · Effort target 7–8/10</p>" : ""}
  ${w.notes.length ? '<p class="hint">' + esc(w.notes.join(" ")) + "</p>" : ""}
  ${sets(w).length || w.cardio.length ? '<div class="sticky" id="progress">' + progress() + "</div>" : ""}
- ${w.cardio.length ? fold("Treadmill <small>Indoor Run · elapsed min:sec</small>", (solo ? "<p>" + esc(coach()) + '</p><p class="muted">Stop running for ankle pain, instability or stride changes. Check for delayed swelling. No increases after pain or illness.</p>' : "") + "<small>Tap a row to edit. Check to confirm shown values. Ranges stay unknown.</small>" + intervals(), "tread", preview != null || w.status === "in_progress") : ""}
+ ${w.cardio.length ? fold("Treadmill <small>Indoor Run · elapsed min:sec</small>", (solo && !w.custom ? "<p>" + esc(coach()) + '</p><p class="muted">Stop running for ankle pain, instability or stride changes. Check for delayed swelling. No increases after pain or illness.</p>' : "") + "<small>Tap a row to edit. Check to confirm shown values. Ranges stay unknown.</small>" + intervals(), "tread", preview != null || w.status === "in_progress") : ""}
  ${w.measurements.map((m) => fold(esc(m.source) + " · " + esc(m.activity) + "<small>" + time(m.duration_seconds) + " · " + val(m.distance_mi, " mi") + "</small>", esc(m.notes) + " " + val(m.active_calories_kcal, " estimated active kcal"))).join("")}
  ${fold(
    cl ? "Class details" : "Cardio summary",
@@ -521,15 +848,16 @@ function editor() {
        : []),
    ]),
    "summary",
-   !solo,
+   !solo && !w.custom,
  )}
  ${w.exercises.length ? '<h2>Strength</h2><p class="muted">Traditional Strength Training · Rest 30–60 sec. Check a set to confirm entered values or accept the target. — means unknown.</p>' : ""}
  ${w.exercises.map((e, i) => (!i || e.floor !== w.exercises[i - 1].floor ? '<p class="label">' + (e.floor ? "Floor " + esc(e.floor) : "Floor unspecified") + "</p>" : "") + strength(e, i)).join("")}
  ${w.substitutions?.length ? fold("Replaced exercises", esc(w.substitutions.map((e) => e.name + " · " + e.sets.map((s) => actual(s, e)).join(", ")).join(" / "))) : ""}
- <article>${solo ? field("cooldown", "3 min gentle stretching", "check") : ""}${field("hydration", "One Owala · optional", "check")}</article>
+ <article>${solo || w.custom ? field("cooldown", "3 min gentle stretching", "check") : ""}${field("hydration", "One Owala · optional", "check")}</article>
  ${fold(
    "Session & recovery",
-   field("date", "Workout date", "date") +
+   (w.started ? field("name", "Workout name", "text") : "") +
+     field("date", "Workout date", "date") +
      durationFields() +
      fields([
        ["rpe", "Effort 1–10"],
@@ -814,6 +1142,7 @@ function render(keep = false) {
 function show(title, content) {
   modal.innerHTML = row("<h3>" + title + "</h3>", btn("✕", "close")) + content;
   modal.showModal();
+  modal.scrollTop = 0;
 }
 function go(i) {
   page = i;
@@ -844,7 +1173,8 @@ function change(el) {
   else if (k === "date" && !v) {
     el.value = o.date;
     return;
-  } else if (!v) v = null;
+  } else if (k === "name" && !v) v = "Workout";
+  else if (!v) v = null;
   o[k] = v;
   if (k === "completed" && v) {
     for (const a of [
@@ -900,11 +1230,10 @@ document.onclick = async (ev) => {
     preview = null;
     return render();
   }
-  if (a === "new")
-    return show(
-      "Start a workout",
-      titles.map((t, i) => btn(t, "start " + i, "wide")).join(""),
-    );
+  if (a === "new") return go(1);
+  if (a === "watch") return watch();
+  if (a === "generate") return generator();
+  if (a === "build") return build();
   if (a === "preview") {
     preview = i;
     w = make(i);
@@ -918,7 +1247,7 @@ document.onclick = async (ev) => {
         "Resumed your open session. Finish or save partial before starting another.",
       );
     } else {
-      w = make(i);
+      w = b === "custom" ? w : make(i);
       records.push(w);
       save();
     }

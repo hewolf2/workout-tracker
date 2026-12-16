@@ -3,13 +3,13 @@
 }
 body {
   margin: 0;
-  background: #f6f6f3;
-  color: #182127;
+  background: #f2efe9;
+  color: #193424;
   font:
     15px/1.42 system-ui,
     sans-serif;
-  --accent: #ff602f;
-  --ink: #182127;
+  --accent: #c7d654;
+  --ink: #193424;
 }
 header,
 main,
@@ -153,7 +153,7 @@ details[open] > summary {
   padding-bottom: 12px;
 }
 .hero {
-  background: #18252e url(hills.svg) right bottom/auto 100% no-repeat;
+  background: #2b139a url(hills.svg) right bottom/auto 100% no-repeat;
   color: white;
   border-radius: 23px;
   padding: 22px;
@@ -169,8 +169,8 @@ details[open] > summary {
   z-index: -1;
   background: linear-gradient(
     90deg,
-    #14232e 2%,
-    #14232ed9 36%,
+    #2b139a 2%,
+    #2b139ad9 36%,
     transparent 83%
   );
 }
@@ -186,7 +186,7 @@ details[open] > summary {
 .pill,
 b.tag {
   border-radius: 30px;
-  background: #d7f6e5;
+  background: #c7d654;
   color: #145537;
   font-weight: 700;
   font-size: 12px;
@@ -195,7 +195,7 @@ b.tag {
 }
 .primary {
   background: var(--accent);
-  color: #191910;
+  color: #193424;
 }
 .dark {
   background: var(--ink);
@@ -234,7 +234,7 @@ input[type="checkbox"] {
   width: 29px;
   height: 29px;
   min-height: 0;
-  accent-color: #17805d;
+  accent-color: #2b139a;
   margin: 0;
 }
 .check {
@@ -276,7 +276,7 @@ input[type="checkbox"] {
 }
 .bar i {
   display: block;
-  background: #ff6333;
+  background: #2b139a;
   height: 100%;
 }
 .metric {
@@ -285,7 +285,7 @@ input[type="checkbox"] {
   font-weight: 700;
 }
 .hint {
-  background: #fff0df;
+  background: #e9edff;
   border-radius: 14px;
   padding: 14px;
   font-size: 14px;
@@ -296,7 +296,7 @@ input[type="checkbox"] {
   letter-spacing: 1.4px;
   font-weight: 750;
   text-transform: uppercase;
-  color: #ad4016;
+  color: #2b139a;
 }
 .line {
   padding: 12px 0;
@@ -325,8 +325,8 @@ nav button {
   color: #606b74;
 }
 nav .active {
-  color: #c63c10;
-  background: #fff1e9;
+  color: #2b139a;
+  background: #c9d6f7;
 }
 svg {
   flex-shrink: 0;
@@ -356,7 +356,7 @@ dialog::backdrop {
 .sticky {
   position: sticky;
   top: 0;
-  background: #f6f6f3;
+  background: #f2efe9;
   padding: 8px 0;
   z-index: 2;
   font-size: 13px;
@@ -387,7 +387,7 @@ dialog::backdrop {
   margin-top: 6px;
 }
 .days .done {
-  background: #19353a;
+  background: #193424;
   color: white;
 }
 .days .today {
@@ -459,4 +459,84 @@ summary span,
 button span {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.choices {
+  display: grid;
+  gap: 14px;
+  margin: 22px 0;
+}
+.choice {
+  display: grid;
+  grid-template-columns: 46px 1fr 12px;
+  gap: 14px;
+  text-align: left;
+  padding: 20px 16px;
+  min-height: 105px;
+  border-radius: 20px;
+  font-size: 24px;
+  background: #c7d654;
+}
+.choice span {
+  font-size: 18px;
+  letter-spacing: -0.5px;
+  line-height: 1.25;
+}
+.choice small {
+  display: block;
+  margin-top: 6px;
+  letter-spacing: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: inherit;
+}
+.choice svg {
+  width: 46px;
+  height: 46px;
+  padding: 10px;
+  background: #ffffff69;
+  border-radius: 15px;
+}
+.choice:nth-child(2) {
+  background: #c9d6f7;
+}
+.choice:nth-child(3) {
+  background: #d392d3;
+}
+.choice:nth-child(4) {
+  background: #2b139a;
+  color: white;
+}
+.choice:nth-child(4) svg {
+  background: #ffffff26;
+  color: #c7d654;
+}
+.grid button.card:first-child {
+  background: #c7d654;
+}
+.grid button.card:nth-child(2) {
+  background: #c9d6f7;
+}
+.grid button.card small {
+  color: #193424;
+}
+dialog label {
+  margin: 10px 0;
+}
+dialog {
+  max-height: 90dvh;
+}
+dialog select {
+  color: #193424;
+  width: 100%;
+}
+#save[style*="red"]::before {
+  background: #e33c35;
+}
+@media (min-width: 670px) {
+  .choices {
+    grid-template-columns: 1fr 1fr;
+  }
+  .choice {
+    min-height: 145px;
+  }
 }

@@ -16,7 +16,7 @@ with sync_playwright() as p:
     page.on('pageerror', lambda e: print(e))
     page.set_default_timeout(2400)
     page.clock.set_fixed_time('2026-12-16T18:00:00Z')
-    page.goto('http://localhost:3000')
+    page.goto('http://localhost:3010')
     page.wait_for_selector('nav button')
 
     def click(s):
@@ -67,6 +67,7 @@ with sync_playwright() as p:
     click('status partial')
     assert data()[-1]['status'] == 'partial'
     click('new')
+    click('preview 0')
     click('start 0')
     click('finish')
     click('status partial')
@@ -99,4 +100,61 @@ with sync_playwright() as p:
     assert data()[:7] == seed
     click('page 3')
     check()
+    import io
+    import zipfile
+    xml = b'''<HealthData>
+    <Workout workoutActivityType="HKWorkoutActivityTypeSwimming" startDate="2026-12-12 12:30:00 -0600" duration="25" durationUnit="min">
+    <WorkoutStatistics type="HKQuantityTypeIdentifierDistanceSwimming" sum="800" unit="m"/>
+    </Workout>
+    <Workout workoutActivityType="HKWorkoutActivityTypeHighIntensityIntervalTraining" startDate="2026-12-11 10:00:00 -0600"/>
+    </HealthData>'''
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as z:
+        z.writestr('apple_health_export/export.xml', xml)
+    click('page 1')
+    assert page.locator('.choice').count() == 4
+    check()
+    click('watch')
+    page.locator('#health').set_input_files(dict(name='export.zip',mimeType='application/zip',buffer=archive.getvalue()))
+    page.locator('#watchName').fill('Pool session')
+    page.locator('#watchNotes').fill('Comfortable')
+    page.locator('#logWatch').click()
+    swim = data()[-1]
+    assert swim['duration_seconds']==1500 and swim['notes']==['Comfortable']
+    assert swim['name']=='Pool session' and swim['type']=='swim'
+    assert 0.49 < swim['measurements'][0]['distance_mi'] < 0.50
+    click('page 1')
+    click('watch')
+    page.locator('#health').set_input_files(dict(name='export.xml',mimeType='application/xml',buffer=xml))
+    page.get_by_text('Already imported.').wait_for()
+    page.locator('#activity').select_option(index=1)
+    page.locator('#watchName').fill('Tread Sculpt')
+    page.locator('#logWatch').click()
+    assert data()[-1]['duration_seconds'] is None
+    assert len(data())==11
+    click('page 1')
+    click('generate')
+    page.locator('#minutes').fill('15')
+    page.locator('#ankle').select_option(index=2)
+    click('build')
+    check()
+    assert len(data())==11
+    click('start custom')
+    plan = data()[-1]
+    assert plan['cardio']==[] and plan['exercises']
+    assert all(e['floor']==4 for e in plan['exercises'])
+    assert all(s['weight_lb'] is None for e in plan['exercises'] for s in e['sets'])
+    click('finish')
+    click('status partial')
+    click('new')
+    click('generate')
+    page.locator('#minutes').fill('10')
+    page.locator('#energy').select_option(index=1)
+    click('build')
+    click('start custom')
+    short = data()[-1]
+    assert short['exercises'] and short['cardio']
+    assert all(c['activity']=='walk' for c in short['cardio'])
+    assert all(len(e['sets'])==1 for e in short['exercises'])
+    assert sum(c['planned_duration_seconds'] for c in short['cardio']) <= 7*60
     print('passed')
