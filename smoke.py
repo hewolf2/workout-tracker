@@ -28,6 +28,19 @@ with sync_playwright() as p:
     def data():
         return json.loads(page.evaluate("localStorage.getItem('tempo.v1')"))
     assert data() == []
+    # A fresh browser has no recorded run to use as a target.
+    click('new')
+    click('generate')
+    page.locator('#minutes').fill('45')
+    click('build')
+    check()
+    rows = page.locator('#tread .interval').all_inner_texts()
+    assert len(rows) == 9 and 'Warm-up' in rows[0]
+    assert all('Brisk walk' in r and '3.3 mph' in r and '1%' in r for r in rows[1::2])
+    assert all('recovery' in r.lower() and '2.9 mph' in r for r in rows[2::2])
+    assert '15:30–18:00' in rows[-1]
+    assert data() == []
+    click('back')
     click('page 2')
     with page.expect_file_chooser() as f:
         click('import')
@@ -157,4 +170,8 @@ with sync_playwright() as p:
     assert all(c['activity']=='walk' for c in short['cardio'])
     assert all(len(e['sets'])==1 for e in short['exercises'])
     assert sum(c['planned_duration_seconds'] for c in short['cardio']) <= 7*60
+    assert len(short['cardio']) >= 3
+    assert len({c['planned_speed_mph'] for c in short['cardio']}) == 2
+    assert all(c['planned_incline_pct'] == 0 for c in short['cardio'])
+    assert all(c['speed_mph'] is None and c['completed'] is None for c in short['cardio'])
     print('passed')

@@ -501,6 +501,46 @@ function generator() {
       btn("Preview workout", "build", "wide primary"),
   );
 }
+// Preserve the template's empty actuals. Only targets change during generation.
+function treadmill(template, minutes, gentle, lastRun) {
+  if (!minutes) return [];
+  const running = !gentle && minutes >= 9 && lastRun?.duration_seconds >= 15;
+  const effort = running
+    ? Math.min(90, Math.floor(lastRun.duration_seconds))
+    : minutes < 6
+      ? 30
+      : 90;
+  const recovery = minutes < 6 ? 60 : 90;
+  const warmup = running ? 300 : Math.min(300, Math.floor(minutes / 3) * 60);
+  const pace = gentle ? 2.5 : 2.9;
+  const intervals = [];
+  function add(label, seconds, speed, incline = 0, run = false) {
+    intervals.push({
+      ...template[run ? 1 : 2],
+      label,
+      planned_duration_seconds: seconds,
+      planned_speed_mph: speed,
+      planned_incline_pct: incline,
+    });
+  }
+  add("Warm-up", warmup, pace);
+  let remaining = minutes * 60 - warmup;
+  while (remaining >= effort + recovery) {
+    if (running) add("Run", effort, Math.min(5.6, lastRun.speed_mph), 0, true);
+    else if (gentle) add("Steady walk", effort, 2.8);
+    else add("Brisk walk", effort, 3.3, 1);
+    remaining -= effort + recovery;
+    // Use any leftover time to ease down instead of cutting a recovery short.
+    const final = remaining < effort + recovery;
+    add(
+      final ? "Final recovery" : "Recovery",
+      recovery + (final ? remaining : 0),
+      pace,
+    );
+  }
+  return intervals;
+}
+
 function build() {
   const minutes = Number($("#minutes").value);
   if (!$("#minutes").checkValidity()) {
@@ -583,43 +623,18 @@ function build() {
         c.duration_seconds > 0 &&
         c.speed_mph > 0,
     );
-  const intervals = [];
-  function add(seconds, run = false) {
-    const segment = {
-      ...plan.cardio[run ? 1 : 2],
-      planned_duration_seconds: seconds,
-    };
-    if (run) segment.planned_speed_mph = Math.min(5.6, lastRun.speed_mph);
-    else if (easy || walking) {
-      segment.planned_speed_mph = null;
-      segment.planned_incline_pct = 0;
-    }
-    intervals.push(segment);
-  }
-  let remaining = cardio * 60;
-  if (
-    remaining &&
-    lastRun &&
-    lastRun.duration_seconds >= 15 &&
-    !easy &&
-    !walking &&
-    cardio >= 9
-  ) {
-    add(300);
-    remaining -= 300;
-    const run = Math.min(90, lastRun.duration_seconds);
-    while (remaining >= run + 90) {
-      add(run, true);
-      add(90);
-      remaining -= run + 90;
-    }
-  }
-  if (remaining) add(remaining);
-  if (!intervals.some((c) => c.activity === "run"))
-    for (const c of intervals) {
-      c.planned_incline_pct = 0;
-      c.planned_speed_mph = null;
-    }
+  const intervals = treadmill(plan.cardio, cardio, easy || walking, lastRun);
+  const runTarget = intervals.find((c) => c.activity === "run");
+  const runSource = runTarget && history.find((x) => x.cardio.includes(lastRun));
+  const cardioGuide = !cardio
+    ? ""
+    : runSource
+      ? "Run targets based on your " + fmt(runSource.date) + " intervals. "
+      : easy || walking
+        ? "Gentle walking intervals selected. "
+        : cardio < 9
+          ? "Walking intervals for a short block. "
+          : "Brisk walking intervals. No qualifying run found in this browser. ";
   plan.cardio = intervals;
   plan.exercises = choices;
   plan.type = walking ? "walk" : cardio ? "strength_cardio" : "strength";
@@ -641,6 +656,7 @@ function build() {
       .filter(Boolean)
       .join(" · ") +
     ". " +
+    cardioGuide +
     (adjusted ? adjusted + " exercises matched to your confirmed sets. " : "") +
     (choices.length > adjusted
       ? "Template targets for other exercises. "
@@ -767,7 +783,7 @@ function intervals() {
       if (c.planned_duration_seconds != null) t += d;
       const end = c.planned_duration_seconds != null ? t : c.end_seconds,
         run = c.activity === "run";
-      return `<div class="row line">${btn("<span>" + (start == null ? time(d) : time(start) + "–" + time(end)) + "<small>" + esc(c.activity.replaceAll("_", " ")) + (run ? " " + ++n : "") + "</small></span><span>" + val(c.speed_mph ?? c.planned_speed_mph, " mph") + "<small>" + (c.incline_pct ?? c.planned_incline_pct ?? (run && c.planned_duration_seconds ? "0–1" : "—")) + "% · Edit</small></span>", "interval " + i, "interval")}${field("cardio." + i + ".completed", "", "check")}</div>`;
+      return `<div class="row line">${btn("<span>" + (start == null ? time(d) : time(start) + "–" + time(end)) + "<small>" + esc(c.label ?? c.activity.replaceAll("_", " ")) + (run ? " " + ++n : "") + "</small></span><span>" + val(c.speed_mph ?? c.planned_speed_mph, " mph") + "<small>" + (c.incline_pct ?? c.planned_incline_pct ?? (run && c.planned_duration_seconds ? "0–1" : "—")) + "% · Edit</small></span>", "interval " + i, "interval")}${field("cardio." + i + ".completed", "", "check")}</div>`;
     })
     .join("");
 }
@@ -832,7 +848,7 @@ function editor() {
  ${w.custom ? "<p class=hint>" + esc(w.guide) + "</p>" : solo ? "<p>Full body & endurance · Aim for 45 min · Effort 6–7/10</p><small>20 min treadmill · 22–25 min strength · 3 min stretch</small>" : cl ? "<p>HIIT · Effort target 7–8/10</p>" : ""}
  ${w.notes.length ? '<p class="hint">' + esc(w.notes.join(" ")) + "</p>" : ""}
  ${sets(w).length || w.cardio.length ? '<div class="sticky" id="progress">' + progress() + "</div>" : ""}
- ${w.cardio.length ? fold("Treadmill <small>Indoor Run · elapsed min:sec</small>", (solo && !w.custom ? "<p>" + esc(coach()) + '</p><p class="muted">Stop running for ankle pain, instability or stride changes. Check for delayed swelling. No increases after pain or illness.</p>' : "") + "<small>Tap a row to edit. Check to confirm shown values. Ranges stay unknown.</small>" + intervals(), "tread", preview != null || w.status === "in_progress") : ""}
+ ${w.cardio.length ? fold("Treadmill <small>" + (w.cardio.some((c) => c.activity === "run") ? "Indoor Run" : "Indoor Walk") + " · elapsed min:sec</small>", (solo && !w.custom ? "<p>" + esc(coach()) + '</p><p class="muted">Stop running for ankle pain, instability or stride changes. Check for delayed swelling. No increases after pain or illness.</p>' : "") + "<small>Tap a row to edit. Check to confirm shown values. Ranges stay unknown.</small>" + intervals(), "tread", preview != null || w.status === "in_progress") : ""}
  ${w.measurements.map((m) => fold(esc(m.source) + " · " + esc(m.activity) + "<small>" + time(m.duration_seconds) + " · " + val(m.distance_mi, " mi") + "</small>", esc(m.notes) + " " + val(m.active_calories_kcal, " estimated active kcal"))).join("")}
  ${fold(
    cl ? "Class details" : "Cardio summary",
