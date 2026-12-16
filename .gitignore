@@ -1,0 +1,5 @@
+**/history.json
+**/workout_history.json
+**/tempo-*.json
+.vercel/
+.env*
