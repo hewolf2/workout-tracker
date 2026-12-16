@@ -1,6 +1,13 @@
 // Cache only the public shell. Personal records live in the browser's local storage.
-const cacheName = "tempo-shell-v1";
-const shell = ["./", "./index.html", "./app.js", "./style.css", "./hills.svg"];
+const cacheName = "tempo-shell-v2";
+const shell = [
+  "./",
+  "./index.html",
+  "./app.js",
+  "./health.js",
+  "./style.css",
+  "./hills.svg",
+];
 self.addEventListener("install", (e) =>
   e.waitUntil(caches.open(cacheName).then((c) => c.addAll(shell))),
 );
@@ -20,6 +27,6 @@ self.addEventListener("fetch", (event) => {
           ).put(event.request, response.clone());
         return response;
       })
-      .catch(() => caches.match(event.request)),
+      .catch(async () => (await caches.open(cacheName)).match(event.request)),
   );
 });
